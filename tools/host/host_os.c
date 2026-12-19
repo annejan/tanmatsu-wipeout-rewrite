@@ -62,3 +62,7 @@ void host_write_ppm(const char* path, const uint16_t* p, int w, int h) {
     }
     fclose(f);
 }
+
+void wo_counters(uint32_t* cycles, uint32_t* instructions) {
+    *cycles = *instructions = 0;
+}

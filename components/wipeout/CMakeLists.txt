@@ -25,7 +25,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         list(APPEND engine ${GEN}/${name})
     endforeach()
 endif()
-set(port port/wo_render.c port/wo_autorun.c port/wo_os_esp.c port/wo_input.c port/wo_tanmatsu.c port/wo_crash.c)
+set(port port/wo_render.c port/wo_cull.c port/wo_autorun.c port/wo_os_esp.c port/wo_input.c port/wo_tanmatsu.c port/wo_crash.c)
 
 idf_component_register(
     SRCS ${engine} ${port}
@@ -48,5 +48,7 @@ endif()
 target_link_options(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=exit"
     "-Wl,--wrap=esp_panic_handler"
+    "-Wl,--wrap=object_draw"
+    "-Wl,--wrap=track_draw"
     "-Wl,--wrap=sfx_music_play"
     "-Wl,--wrap=sfx_set_external_mix_cb")

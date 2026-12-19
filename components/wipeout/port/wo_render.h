@@ -3,7 +3,10 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "types.h"
 
 #define WO_MAX_WIDTH  800
 #define WO_MAX_HEIGHT 480
@@ -24,3 +27,10 @@ void wo_render_take_stats(wo_render_stats_t* out);
 
 // Waits until no triangle of an earlier frame can read a texture any more.
 void wo_render_wait_idle(void);
+
+// Can a triangle inside this sphere be in the picture? In the space of the model
+// matrix, which must not scale.
+bool wo_render_sphere_visible(vec3_t center, float radius);
+
+// Debug builds: measures the drawing of the last frame in several ways.
+void wo_render_bench(void (*report)(const char* name, uint32_t cycles, uint32_t instructions, uint32_t triangles));

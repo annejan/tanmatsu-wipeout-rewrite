@@ -82,3 +82,8 @@ void wo_present(const uint16_t* picture, int width, int height) {
     last_height  = height;
     tpk_display_present_async_sized(picture, (size_t)width, (size_t)height, 0);
 }
+
+void wo_counters(uint32_t* cycles, uint32_t* instructions) {
+    __asm__ volatile("csrr %0, mcycle" : "=r"(*cycles));
+    __asm__ volatile("csrr %0, minstret" : "=r"(*instructions));
+}

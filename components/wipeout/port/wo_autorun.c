@@ -61,6 +61,11 @@ void wo_autorun_keys(void) {
     }
 }
 
+static void report(const char* name, uint32_t cycles, uint32_t instructions, uint32_t triangles) {
+    ESP_LOGI(TAG, "bench %d, %lu triangles, %s: %.2f M cycles, %.2f M instructions", frame, (unsigned long)triangles,
+             name, (float)cycles * 1e-6f, (float)instructions * 1e-6f);
+}
+
 bool wo_autorun_frame_done(void) {
     if (!active) {
         return false;
@@ -76,6 +81,7 @@ bool wo_autorun_frame_done(void) {
             fwrite(picture, 2, (size_t)width * (size_t)height, f);
             fclose(f);
         }
+        wo_render_bench(report);
     }
     if (frame++ < frames) {
         return false;

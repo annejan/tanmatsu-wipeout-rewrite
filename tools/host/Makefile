@@ -28,8 +28,8 @@ $(OUT)/%.c: $(UP)/wipeout/%.c ../patch.py
 	@mkdir -p $(OUT)
 	python3 ../patch.py $< $@
 GAME_SRC := $(filter-out $(UP)/wipeout/sfx.c $(UP)/wipeout/intro.c,$(wildcard $(UP)/wipeout/*.c)) $(PATCHED) $(UP)/input.c $(UP)/mem.c $(UP)/system.c $(UP)/types.c $(UP)/utils.c
-$(OUT)/game: game_main.c host_os.c $(PORT)/wo_render.c $(GAME_SRC) | $(PORT)/wo_mix.inc
-	$(CC) $(CFLAGS) -I$(UP)/wipeout -w $^ -o $@ $(LDLIBS)
+$(OUT)/game: game_main.c host_os.c $(PORT)/wo_render.c $(PORT)/wo_cull.c $(GAME_SRC) | $(PORT)/wo_mix.inc
+	$(CC) $(CFLAGS) -I$(UP)/wipeout -w $^ -o $@ $(LDLIBS) -Wl,--wrap=object_draw,--wrap=track_draw
 
 .PHONY: test tsan game
 game: $(OUT)/game

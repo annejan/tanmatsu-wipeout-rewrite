@@ -19,3 +19,4 @@ CLAUDE.md
 badgelink
 /gamedata
 build-tsan/
+build-asan/

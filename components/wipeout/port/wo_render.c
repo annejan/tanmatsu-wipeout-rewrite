@@ -37,26 +37,48 @@
 // 16 lines of 400 pixels, or 8 of 800: the same memory.
 #define BAND_PIXELS (400 * 16)
 #define BANDS_MAX   (WO_MAX_HEIGHT / 8)
-// Perspective is exact every SPAN pixels, and linear in between.
-#define SPAN_SHIFT 4
-#define SPAN       (1 << SPAN_SHIFT)
+// Perspective is exact at the ends of a piece of a line, and linear in between.
+// A piece is as long as the error allows: half a texel (piece_length()).
+#define PIECE_MIN 16
+#define PIECE_MAX 256
 
 #define TEXEL_SOLID 0x8000u
+
+// Each texture has smaller copies behind it, as in the GL renderer: half the
+// size, a quarter and an eighth. Far away they flicker less, and the pixels of a
+// line read texels that are next to each other in PSRAM.
+#define LEVELS 4
+
+#ifdef WO_RELEASE
+#define BENCH(x) 0
+#else
+#define BENCH(x) (x)
+#endif
+// For wo_render_bench(): what to leave out.
+static bool bench_no_levels, bench_no_memory, bench_sky_first, bench_no_pixels;
 
 typedef struct {
     vec2i_t   size;
     uint16_t* pixels;  // bit 15 solid, then 5 bits each of red, green, blue
+    bool      holes;   // some texels are not solid
+    bool      levels;  // the smaller copies are there
 } texture_t;
 
-enum { Z_OFF, Z_TEST, Z_TEST_WRITE };
-enum { MIX_SOLID, MIX_ALPHA, MIX_ADD };
+// Z_EMPTY: only where no depth is written yet. See draw_band().
+enum { Z_OFF, Z_TEST, Z_TEST_WRITE, Z_EMPTY, Z_MODES };
+enum { MIX_SOLID, MIX_ALPHA, MIX_ADD, MIXES };
+// How a texel gets its colour. GREY: one colour, the same in red, green and
+// blue, a multiple of 4 and at most 128. LOW: at most 128 (1.0), so nothing can
+// overflow. SOFT: a colour for each corner.
+enum { SHADE_GREY, SHADE_FLAT_LOW, SHADE_FLAT, SHADE_SOFT_LOW, SHADE_SOFT, SHADES };
 
 // A triangle, ready to draw. Values over the screen are planes: the value at
 // the reference point (ax, ay) and its steps in x and y.
 typedef struct {
     int16_t         y0, y1, y2;  // first line, first line of the lower part, line after the last
-    uint8_t         mode;        // index in span_functions
-    bool            long_left;
+    uint8_t         shade, zmode, mix;
+    bool            holes, levels, long_left;
+    bool            affine;  // u, v and c are not divided by w: draw_affine()
     float           xl, dxl;       // the long edge at line y0
     float           xs[2], dxs[2];  // the short edges, at lines y0 and y1
     float           ax, ay;
@@ -149,62 +171,96 @@ typedef struct {
 // 1 / w as an integer, for the depth: large is near. NEAR_PLANE gives 2^30.
 #define DEPTH_ONE (1073741824.0f * NEAR_PLANE)
 
-// n pixels, n at most SPAN. The constant arguments make one function for each
-// kind of triangle.
+// n pixels, at most PIECE_MAX. The constant arguments make one function for each
+// kind of triangle. holes: the texture has texels that are not drawn.
 static inline __attribute__((always_inline)) void draw_span(uint16_t* restrict out, int32_t* restrict zbuf,
-                                                            const span_t* s, int n, const bool gouraud,
-                                                            const int zmode, const int mix) {
+                                                            const span_t* s, int n, const int shade, const int zmode,
+                                                            const int mix, const bool holes) {
+    const bool      gouraud = shade >= SHADE_SOFT_LOW;
     int32_t         u = s->u, v = s->v, z = s->z;
     int32_t         r = s->c[0], g = s->c[1], b = s->c[2], a = s->c[3];
     const int32_t   du = s->du, dv = s->dv, dz = s->dz;
     const uint16_t* texels = s->texels;
     const int32_t   tw     = s->tw;
-    int32_t         cr = r >> 16, cg = g >> 16, cb = b >> 16, ca = a >> 19;
+    uint32_t        cr = (uint32_t)r >> 16, cg = (uint32_t)g >> 16, cb = (uint32_t)b >> 16;
+    int32_t         ca   = a >> 19;
+    const uint32_t  grey = cr >> 2;
 
-    for (int i = 0; i < n; i++) {
-        if (zmode == Z_OFF || z >= zbuf[i]) {
+    for (const uint16_t* const end = out + n; out != end; out++) {
+        if (zmode == Z_EMPTY && *zbuf != 0) {
+            // Most of the sky is behind something: step over it.
+            const int32_t* const from = zbuf;
+            do {
+                zbuf++;
+                out++;
+            } while (out != end && *zbuf != 0);
+            if (out == end) {
+                return;
+            }
+            const int32_t skipped = (int32_t)(zbuf - from);
+            u += du * skipped;
+            v += dv * skipped;
+            if (gouraud) {
+                r += s->dc[0] * skipped;
+                g += s->dc[1] * skipped;
+                b += s->dc[2] * skipped;
+            }
+        }
+        if (zmode == Z_OFF || zmode == Z_EMPTY || z >= *zbuf) {
             const uint32_t t = texels[(v >> 16) * tw + (u >> 16)];
-            if (t & TEXEL_SOLID) {
+            if (!holes || (t & TEXEL_SOLID)) {
                 if (gouraud) {
-                    cr = r >> 16;
-                    cg = g >> 16;
-                    cb = b >> 16;
+                    cr = (uint32_t)r >> 16;
+                    cg = (uint32_t)g >> 16;
+                    cb = (uint32_t)b >> 16;
                     ca = a >> 19;
                 }
-                int32_t pr = (int32_t)((t >> 10) & 31) * cr >> 7;
-                int32_t pg = (int32_t)((t >> 5) & 31) * cg >> 6;
-                int32_t pb = (int32_t)(t & 31) * cb >> 7;
-                pr         = pr > 31 ? 31 : pr;
-                pg         = pg > 63 ? 63 : pg;
-                pb         = pb > 31 ? 31 : pb;
-                if (mix == MIX_SOLID) {
-                    out[i] = (uint16_t)(pr << 11 | pg << 5 | pb);
+                if (mix == MIX_SOLID && shade == SHADE_GREY) {
+                    // The three channels apart in one word, and one product.
+                    const uint32_t p = ((t | t << 16) & 0x03e07c1fu) * grey;
+                    *out             = (uint16_t)((p >> 4 & 0xf800u) | (p >> 20 & 0x07e0u) | (p >> 5 & 0x1fu));
+                } else if (mix == MIX_SOLID && (shade == SHADE_FLAT_LOW || shade == SHADE_SOFT_LOW)) {
+                    *out = (uint16_t)(((t & 0x7c00u) * cr >> 6 & 0xf800u) | ((t & 0x03e0u) * cg >> 6 & 0x07e0u) |
+                                      (t & 0x1fu) * cb >> 7);
                 } else {
-                    const int32_t old = out[i];
-                    int32_t       or = old >> 11, og = (old >> 5) & 63, ob = old & 31;
-                    const int32_t weight = ca + (ca >> 4);  // 0 to 32
-                    if (mix == MIX_ALPHA) {
-                        or += ((pr - or) * weight + 16) >> 5;
-                        og += ((pg - og) * weight + 16) >> 5;
-                        ob += ((pb - ob) * weight + 16) >> 5;
+                    int32_t pr = (int32_t)((t >> 10 & 31) * cr >> 7);
+                    int32_t pg = (int32_t)((t >> 5 & 31) * cg >> 6);
+                    int32_t pb = (int32_t)((t & 31) * cb >> 7);
+                    pr         = pr > 31 ? 31 : pr;
+                    pg         = pg > 63 ? 63 : pg;
+                    pb         = pb > 31 ? 31 : pb;
+                    if (mix == MIX_SOLID) {
+                        *out = (uint16_t)(pr << 11 | pg << 5 | pb);
                     } else {
-                        or += (pr * weight + 16) >> 5;
-                        og += (pg * weight + 16) >> 5;
-                        ob += (pb * weight + 16) >> 5;
-                        or = or > 31 ? 31 : or ;
-                        og = og > 63 ? 63 : og;
-                        ob = ob > 31 ? 31 : ob;
+                        const int32_t old = *out;
+                        int32_t       or = old >> 11, og = (old >> 5) & 63, ob = old & 31;
+                        const int32_t weight = ca + (ca >> 4);  // 0 to 32
+                        if (mix == MIX_ALPHA) {
+                            or += ((pr - or) * weight + 16) >> 5;
+                            og += ((pg - og) * weight + 16) >> 5;
+                            ob += ((pb - ob) * weight + 16) >> 5;
+                        } else {
+                            or += (pr * weight + 16) >> 5;
+                            og += (pg * weight + 16) >> 5;
+                            ob += (pb * weight + 16) >> 5;
+                            or = or > 31 ? 31 : or ;
+                            og = og > 63 ? 63 : og;
+                            ob = ob > 31 ? 31 : ob;
+                        }
+                        *out = (uint16_t)(or << 11 | og << 5 | ob);
                     }
-                    out[i] = (uint16_t)(or << 11 | og << 5 | ob);
                 }
                 if (zmode == Z_TEST_WRITE) {
-                    zbuf[i] = z;
+                    *zbuf = z;
                 }
             }
         }
+        zbuf++;
         u += du;
         v += dv;
-        z += dz;
+        if (zmode != Z_OFF && zmode != Z_EMPTY) {
+            z += dz;
+        }
         if (gouraud) {
             r += s->dc[0];
             g += s->dc[1];
@@ -218,70 +274,221 @@ static inline __attribute__((always_inline)) void draw_span(uint16_t* restrict o
 
 typedef void (*span_fn)(uint16_t* restrict, int32_t* restrict, const span_t*, int);
 
-#define SPAN_FN(name, gouraud, zmode, mix)                                                              \
-    static void name(uint16_t* restrict out, int32_t* restrict zbuf, const span_t* s, int n) {          \
-        draw_span(out, zbuf, s, n, gouraud, zmode, mix);                                                \
+#define SPAN_NAME(shade, zmode, mix, holes) span_##shade##_##zmode##_##mix##_##holes
+#define SPAN_FN(shade, zmode, mix, holes)                                                               \
+    static void SPAN_NAME(shade, zmode, mix, holes)(uint16_t* restrict out, int32_t* restrict zbuf,     \
+                                                    const span_t* s, int n) {                           \
+        draw_span(out, zbuf, s, n, SHADE_##shade, Z_##zmode, MIX_##mix, holes);                         \
     }
-#define SPAN_FNS(z, zmode)                              \
-    SPAN_FN(span_flat_solid_##z, false, zmode, MIX_SOLID) \
-    SPAN_FN(span_flat_alpha_##z, false, zmode, MIX_ALPHA) \
-    SPAN_FN(span_flat_add_##z, false, zmode, MIX_ADD)     \
-    SPAN_FN(span_soft_solid_##z, true, zmode, MIX_SOLID)  \
-    SPAN_FN(span_soft_alpha_##z, true, zmode, MIX_ALPHA)  \
-    SPAN_FN(span_soft_add_##z, true, zmode, MIX_ADD)
-SPAN_FNS(off, Z_OFF)
-SPAN_FNS(test, Z_TEST)
-SPAN_FNS(write, Z_TEST_WRITE)
+// Mixed triangles are few: they have the general shades only.
+#define SPAN_FNS(zmode, holes)            \
+    SPAN_FN(GREY, zmode, SOLID, holes)     \
+    SPAN_FN(FLAT_LOW, zmode, SOLID, holes) \
+    SPAN_FN(FLAT, zmode, SOLID, holes)     \
+    SPAN_FN(SOFT_LOW, zmode, SOLID, holes) \
+    SPAN_FN(SOFT, zmode, SOLID, holes)     \
+    SPAN_FN(FLAT, zmode, ALPHA, holes)     \
+    SPAN_FN(SOFT, zmode, ALPHA, holes)     \
+    SPAN_FN(FLAT, zmode, ADD, holes)       \
+    SPAN_FN(SOFT, zmode, ADD, holes)
+SPAN_FNS(OFF, 0)
+SPAN_FNS(OFF, 1)
+SPAN_FNS(TEST, 0)
+SPAN_FNS(TEST, 1)
+SPAN_FNS(TEST_WRITE, 0)
+SPAN_FNS(TEST_WRITE, 1)
+SPAN_FNS(EMPTY, 0)
+SPAN_FNS(EMPTY, 1)
 
-#define SPAN_ROW(z) \
-    span_flat_solid_##z, span_flat_alpha_##z, span_flat_add_##z, span_soft_solid_##z, span_soft_alpha_##z, span_soft_add_##z
-static const span_fn span_functions[18] = {SPAN_ROW(off), SPAN_ROW(test), SPAN_ROW(write)};
+#define SPAN_MIXED(zmode, mix, holes)                                                                              \
+    {                                                                                                              \
+        SPAN_NAME(FLAT, zmode, mix, holes), SPAN_NAME(FLAT, zmode, mix, holes), SPAN_NAME(FLAT, zmode, mix, holes), \
+            SPAN_NAME(SOFT, zmode, mix, holes), SPAN_NAME(SOFT, zmode, mix, holes)                                 \
+    }
+#define SPAN_ROW(zmode, holes)                                                                        \
+    {                                                                                                 \
+        {SPAN_NAME(GREY, zmode, SOLID, holes), SPAN_NAME(FLAT_LOW, zmode, SOLID, holes),              \
+         SPAN_NAME(FLAT, zmode, SOLID, holes), SPAN_NAME(SOFT_LOW, zmode, SOLID, holes),              \
+         SPAN_NAME(SOFT, zmode, SOLID, holes)},                                                       \
+            SPAN_MIXED(zmode, ALPHA, holes), SPAN_MIXED(zmode, ADD, holes)                            \
+    }
+static const span_fn span_functions[Z_MODES][2][MIXES][SHADES] = {
+    {SPAN_ROW(OFF, 0), SPAN_ROW(OFF, 1)},
+    {SPAN_ROW(TEST, 0), SPAN_ROW(TEST, 1)},
+    {SPAN_ROW(TEST_WRITE, 0), SPAN_ROW(TEST_WRITE, 1)},
+    {SPAN_ROW(EMPTY, 0), SPAN_ROW(EMPTY, 1)},
+};
 
-static inline int span_mode(int zmode, bool gouraud, int mix) {
-    return zmode * 6 + (gouraud ? 3 : 0) + mix;
-}
-
-// 65536 / n, for the last piece of a line.
-static const int32_t part_of[SPAN + 1] = {0,    65536, 32768, 21845, 16384, 13107, 10922, 9362, 8192,
-                                          7281, 6553,  5957,  5461,  5041,  4681,  4369,  4096};
+// 2^24 / n, filled by render_init().
+static int32_t part_of[PIECE_MAX + 1];
 
 static inline int32_t step_of(int32_t from, int32_t to, int n) {
-    if (n == SPAN) {
-        return (to - from) >> SPAN_SHIFT;
-    }
-    return (int32_t)((int64_t)(to - from) * part_of[n] >> 16);
+    return (int32_t)((int64_t)(to - from) * part_of[n] >> 24);
 }
 
-static void draw_tri(const tri_t* t, int band_y0, int band_y1, int width, const band_memory_t* mem) {
+// The linear middle of n pixels is off by n * n / 4 * (texels a pixel) *
+// (change of 1 / w in a pixel, relative). With the right copy of the texture
+// there are at most 1.4 texels a pixel.
+static inline int piece_length(float qx, float q0, float q1) {
+    const float change = fabsf(qx), q = q0 < q1 ? q0 : q1;
+    if (change * (32.0f * 32.0f) > q * 1.4f) {
+        return PIECE_MIN;
+    }
+    if (change * (64.0f * 64.0f) > q * 1.4f) {
+        return 32;
+    }
+    if (change * (128.0f * 128.0f) > q * 1.4f) {
+        return 64;
+    }
+    return change * (256.0f * 256.0f) > q * 1.4f ? 128 : PIECE_MAX;
+}
+
+static void no_pixels(uint16_t* restrict out, int32_t* restrict zbuf, const span_t* s, int n) {
+    (void)out, (void)zbuf, (void)s, (void)n;
+}
+
+static inline int32_t magnitude(int32_t v) {
+    return v < 0 ? -v : v;
+}
+
+// The copy of the texture for this many texels a pixel: 1.4, 2.8 and 5.7 are
+// half way between two sizes.
+static inline int level_for(const tri_t* t, int32_t du, int32_t dv) {
+    const int32_t au = magnitude(du), av = magnitude(dv);
+    const int32_t texels_per_pixel = au > av ? au : av;
+    if (texels_per_pixel <= 92682 || !t->levels || BENCH(bench_no_levels)) {
+        return 0;
+    }
+    return texels_per_pixel > 370728 ? 3 : (texels_per_pixel > 185364 ? 2 : 1);
+}
+
+static inline void use_level(span_t* s, const tri_t* t, int level) {
+    const uint16_t* texels = t->texels;
+    int             w = t->tw, h = t->th;
+    for (int i = 0; i < level; i++) {  // the sizes are rounded up
+        texels += w * h;
+        w = (w + 1) >> 1;
+        h = (h + 1) >> 1;
+    }
+    s->texels = texels;
+    s->tw     = w;
+    if (BENCH(bench_no_memory)) {
+        static uint16_t line[1024] = {TEXEL_SOLID};  // in internal RAM
+        s->texels = line;
+        s->tw     = 0;
+    }
+}
+
+// The pixels of a line. False when there are none.
+static inline bool line_of(const tri_t* t, int y, int width, int32_t* x, int32_t* end) {
+    const int   part = y >= t->y1;
+    const float xl   = t->xl + t->dxl * (float)(y - t->y0);
+    const float xs   = t->xs[part] + t->dxs[part] * (float)(y - (part ? t->y1 : t->y0));
+    const int32_t from = first_pixel(t->long_left ? xl : xs), to = first_pixel(t->long_left ? xs : xl);
+    *x   = from < 0 ? 0 : from;
+    *end = to > width ? width : to;
+    return *x < *end;
+}
+
+// The start of n values that all have to be in 0 to limit. Rounding can put the
+// first or the last one just outside.
+static inline int32_t line_start(float value, int32_t* step, int n, int32_t limit) {
+    int32_t from = (int32_t)clampf(value, 0.0f, (float)limit);
+    from         = from > limit ? limit : from;
+    const int64_t to = from + (int64_t)*step * (n - 1);
+    if (to < 0 || to > limit) {
+        *step = n > 1 ? ((to < 0 ? 0 : limit) - from) / (n - 1) : 0;
+    }
+    return from;
+}
+
+// A sliver can have any slope: keep the integer in range.
+static inline int32_t step_from(float v) {
+    return (int32_t)clampf(v * 65536.0f, -1e9f, 1e9f);
+}
+
+static void draw_affine(const tri_t* t, span_fn draw, int y_from, int y_to, int band_y0, int width,
+                        const band_memory_t* mem) {
+    const bool    gouraud = t->shade >= SHADE_SOFT_LOW;
+    const int32_t u_max = t->tw * 65536 - 1, v_max = t->th * 65536 - 1;
+    const int32_t du = step_from(t->ux), dv = step_from(t->vx);
+    const int     level = level_for(t, du, dv);
+    const int     channels = t->mix == MIX_SOLID ? 3 : 4;
+    int32_t       dc[4];
+    span_t        s;
+    use_level(&s, t, level);
+    s.dz = (int32_t)clampf(t->qx * t->depth_scale, -2e9f, 2e9f);
+    for (int i = 0; i < 4; i++) {
+        s.c[i]  = (int32_t)(t->c[i] * 65536.0f);
+        s.dc[i] = 0;
+        dc[i]   = gouraud ? step_from(t->cx[i]) : 0;
+    }
+    for (int y = y_from; y < y_to; y++) {
+        int32_t x, end;
+        if (!line_of(t, y, width, &x, &end)) {
+            continue;
+        }
+        const int   n  = end - x;
+        const float dy = (float)y + 0.5f - t->ay, dx = (float)x + 0.5f - t->ax;
+        s.z  = (int32_t)clampf((t->q + t->qy * dy + t->qx * dx) * t->depth_scale, 0.0f, 2147483000.0f);
+        s.du = du;
+        s.dv = dv;
+        s.u  = line_start((t->u + t->uy * dy + t->ux * dx) * 65536.0f, &s.du, n, u_max) >> level;
+        s.v  = line_start((t->v + t->vy * dy + t->vx * dx) * 65536.0f, &s.dv, n, v_max) >> level;
+        s.du >>= level;
+        s.dv >>= level;
+        if (gouraud) {
+            for (int i = 0; i < channels; i++) {
+                s.dc[i] = dc[i];
+                s.c[i]  = line_start((t->c[i] + t->cy[i] * dy + t->cx[i] * dx) * 65536.0f, &s.dc[i], n, 255 * 65536);
+            }
+        }
+        const size_t at = (size_t)(y - band_y0) * width + x;
+        draw(mem->color + at, mem->depth + at, &s, n);
+    }
+}
+
+static void draw_tri(const tri_t* t, int zmode, int band_y0, int band_y1, int width, const band_memory_t* mem) {
     const int     y_from  = t->y0 > band_y0 ? t->y0 : band_y0;
     const int     y_to    = t->y2 < band_y1 ? t->y2 : band_y1;
-    const bool    gouraud = (t->mode % 6) >= 3;
-    const span_fn draw    = span_functions[t->mode];
+    const bool    gouraud = t->shade >= SHADE_SOFT_LOW;
+    const span_fn draw =
+        BENCH(bench_no_pixels) ? no_pixels : span_functions[zmode][t->holes][t->mix][t->shade];
+    if (t->affine) {
+        draw_affine(t, draw, y_from, y_to, band_y0, width, mem);
+        return;
+    }
     const float   u_max   = (float)t->tw * 65536.0f - 1.0f;
     const float   v_max   = (float)t->th * 65536.0f - 1.0f;
 
+    int    used_level = -1;
     span_t s;
-    s.texels = t->texels;
-    s.tw     = t->tw;
     for (int i = 0; i < 4; i++) {
         s.c[i]  = (int32_t)(t->c[i] * 65536.0f);
         s.dc[i] = 0;
     }
 
+    s.dz = (int32_t)clampf(t->qx * t->depth_scale, -2e9f, 2e9f);
+
     for (int y = y_from; y < y_to; y++) {
-        const int   part = y >= t->y1;
-        const float xl   = t->xl + t->dxl * (float)(y - t->y0);
-        const float xs   = t->xs[part] + t->dxs[part] * (float)(y - (part ? t->y1 : t->y0));
-        int32_t     x    = first_pixel(t->long_left ? xl : xs);
-        int32_t     end  = first_pixel(t->long_left ? xs : xl);
-        x                = x < 0 ? 0 : x;
-        end              = end > width ? width : end;
-        if (x >= end) {
+        int32_t x, end;
+        if (!line_of(t, y, width, &x, &end)) {
             continue;
         }
 
         uint16_t* out  = mem->color + (y - band_y0) * width;
         int32_t*  zbuf = mem->depth + (y - band_y0) * width;
+        if (zmode == Z_EMPTY) {  // the sky: only what can be seen of it
+            while (x < end && zbuf[x] != 0) {
+                x++;
+            }
+            while (x < end && zbuf[end - 1] != 0) {
+                end--;
+            }
+            if (x >= end) {
+                continue;
+            }
+        }
 
         const float dy = (float)y + 0.5f - t->ay;
         float       dx = (float)x + 0.5f - t->ax;
@@ -292,7 +499,6 @@ static void draw_tri(const tri_t* t, int band_y0, int band_y1, int width, const 
         float   w      = 65536.0f / q;
         int32_t u0     = (int32_t)clampf((ul + t->ux * dx) * w, 0.0f, u_max);
         int32_t v0     = (int32_t)clampf((vl + t->vx * dx) * w, 0.0f, v_max);
-        int32_t z0     = (int32_t)clampf(q * t->depth_scale, 0.0f, 2147483000.0f);
         int32_t c0[4];
         if (gouraud) {
             for (int i = 0; i < 4; i++) {
@@ -300,24 +506,32 @@ static void draw_tri(const tri_t* t, int band_y0, int band_y1, int width, const 
             }
         }
 
+        const int longest = end - x <= PIECE_MIN ? PIECE_MIN : piece_length(t->qx, q, q + t->qx * (float)(end - x));
         while (x < end) {
-            const int n = end - x < SPAN ? end - x : SPAN;
+            const int n = end - x < longest ? end - x : longest;
             // The values n pixels on: the last piece ends on its own last
             // pixel, so that nothing is read outside the triangle.
-            const int reach = n == SPAN ? SPAN : n - 1;
+            const int reach = n == end - x ? n - 1 : n;
+            s.z = (int32_t)clampf(q * t->depth_scale, 0.0f, 2147483000.0f);  // 1 / w is linear
             dx += (float)reach;
             q = ql + t->qx * dx;
             q = q < 1e-6f ? 1e-6f : q;
             w = 65536.0f / q;
             const int32_t u1 = (int32_t)clampf((ul + t->ux * dx) * w, 0.0f, u_max);
             const int32_t v1 = (int32_t)clampf((vl + t->vx * dx) * w, 0.0f, v_max);
-            const int32_t z1 = (int32_t)clampf(q * t->depth_scale, 0.0f, 2147483000.0f);
             s.u              = u0;
             s.v              = v0;
-            s.z              = z0;
             s.du             = step_of(u0, u1, reach);
             s.dv             = step_of(v0, v1, reach);
-            s.dz             = step_of(z0, z1, reach);
+            const int level = level_for(t, s.du, s.dv);
+            if (level != used_level) {
+                use_level(&s, t, level);
+                used_level = level;
+            }
+            s.u >>= level;
+            s.v >>= level;
+            s.du >>= level;
+            s.dv >>= level;
             if (gouraud) {
                 for (int i = 0; i < 4; i++) {
                     const int32_t c1 =
@@ -330,9 +544,36 @@ static void draw_tri(const tri_t* t, int band_y0, int band_y1, int width, const 
             draw(out + x, zbuf + x, &s, n);
             u0 = u1;
             v0 = v1;
-            z0 = z1;
             x += n;
         }
+    }
+}
+
+static inline bool is_backdrop(const tri_t* t) {
+    return t->zmode == Z_TEST && t->mix == MIX_SOLID;
+}
+
+// The sky comes first, fills the screen and writes no depth: most of it is
+// painted over. So what comes after it goes first, up to the first triangle that
+// needs to see the sky behind it, and then the sky where there is no depth yet.
+// The picture is the same.
+static void draw_band(const job_t* job, int band, int y0, int y1, const band_memory_t* mem) {
+    const uint16_t*       at   = job->band_tris + job->band_start[band];
+    const uint16_t* const end  = job->band_tris + job->band_start[band + 1];
+    const uint16_t* const sky  = at;
+    const tri_t* const    tris = job->tris;
+    while (at != end && is_backdrop(&tris[*at]) && !BENCH(bench_sky_first)) {
+        at++;
+    }
+    const uint16_t* const sky_end = at;
+    for (; at != end && tris[*at].zmode == Z_TEST_WRITE && tris[*at].mix == MIX_SOLID; at++) {
+        draw_tri(&tris[*at], Z_TEST_WRITE, y0, y1, job->width, mem);
+    }
+    for (const uint16_t* i = sky; i != sky_end; i++) {
+        draw_tri(&tris[*i], Z_EMPTY, y0, y1, job->width, mem);
+    }
+    for (; at != end; at++) {
+        draw_tri(&tris[*at], tris[*at].zmode, y0, y1, job->width, mem);
     }
 }
 
@@ -349,9 +590,7 @@ static void draw_bands(job_t* job, const band_memory_t* mem) {
         const size_t  pixels = (size_t)job->width * (y1 - y0);
         memset(mem->color, 0, pixels * sizeof(uint16_t));
         memset(mem->depth, 0, pixels * sizeof(int32_t));
-        for (uint32_t i = job->band_start[band]; i < job->band_start[band + 1]; i++) {
-            draw_tri(&job->tris[job->band_tris[i]], y0, y1, job->width, mem);
-        }
+        draw_band(job, band, y0, y1, mem);
         memcpy(job->picture + (size_t)y0 * job->width, mem->color, pixels * sizeof(uint16_t));
         atomic_fetch_add(&raster_us, (int)(wo_time_us() - start));
         atomic_fetch_add(&job->bands_done, 1);
@@ -435,6 +674,9 @@ static void set_size(vec2i_t size) {
 }
 
 void render_init(vec2i_t size) {
+    for (int i = 1; i <= PIECE_MAX; i++) {
+        part_of[i] = (1 << 24) / i;
+    }
     native_size      = size;
     next_screen_size = size;
     set_size(size);
@@ -562,6 +804,28 @@ void render_set_model_mat(mat4_t* m) {
     // render_set_view().
 }
 
+// Can a triangle inside this sphere be in the picture? In the space of the model
+// matrix, which must not scale.
+bool wo_render_sphere_visible(vec3_t center, float radius) {
+    const float* m = mvp_mat.m;
+    const float  x = m[0] * center.x + m[4] * center.y + m[8] * center.z + m[12];
+    const float  y = m[1] * center.x + m[5] * center.y + m[9] * center.z + m[13];
+    const float  w = m[3] * center.x + m[7] * center.y + m[11] * center.z + m[15];
+    if (w + radius < NEAR_PLANE) {
+        return false;
+    }
+    const float ex = x * inv_fx, ey = y * inv_fy, far = (float)RENDER_FADEOUT_FAR + radius;
+    if (ex * ex + ey * ey + w * w > far * far) {
+        return false;
+    }
+    // The distance to the sides of the view, times the length of their normals.
+    const float fx = 1.0f / inv_fx, fy = 1.0f / inv_fy;
+    const float r = 1.0f - screen_offset.x, l = 1.0f + screen_offset.x;
+    const float t = 1.0f - screen_offset.y, b = 1.0f + screen_offset.y;
+    return x - r * w <= radius * sqrtf(fx * fx + r * r) && -x - l * w <= radius * sqrtf(fx * fx + l * l) &&
+           y - t * w <= radius * sqrtf(fy * fy + t * t) && -y - b * w <= radius * sqrtf(fy * fy + b * b);
+}
+
 void render_set_depth_write(bool enabled) {
     depth_write = enabled;
 }
@@ -671,11 +935,18 @@ static void add_tri(const corner_t* a, const corner_t* b, const corner_t* c, con
     t->ax           = a->x;
     t->ay           = a->y;
     plane(d1x, d1y, d2x, d2y, inv, a->w, b->w, c->w, &t->q, &t->qx, &t->qy);
-    plane(d1x, d1y, d2x, d2y, inv, a->u * a->w, b->u * b->w, c->u * c->w, &t->u, &t->ux, &t->uy);
-    plane(d1x, d1y, d2x, d2y, inv, a->v * a->w, b->v * b->w, c->v * c->w, &t->v, &t->vx, &t->vy);
+    // Linear on the screen when the error stays under half a texel, see
+    // piece_length(): most triangles are small, and a division for each of their
+    // lines is most of the work.
+    const float q_min = min(a->w, min(b->w, c->w)), q_max = max(a->w, max(b->w, c->w));
+    const float size  = max(max_x - min_x, low->y - top->y);
+    t->affine         = size <= (float)PIECE_MAX && size * (q_max - q_min) <= 1.4f * q_min;
+    const float wa = t->affine ? 1.0f : a->w, wb = t->affine ? 1.0f : b->w, wc = t->affine ? 1.0f : c->w;
+    plane(d1x, d1y, d2x, d2y, inv, a->u * wa, b->u * wb, c->u * wc, &t->u, &t->ux, &t->uy);
+    plane(d1x, d1y, d2x, d2y, inv, a->v * wa, b->v * wb, c->v * wc, &t->v, &t->vx, &t->vy);
     for (int i = 0; i < 4; i++) {
         if (gouraud) {
-            plane(d1x, d1y, d2x, d2y, inv, a->c[i] * a->w, b->c[i] * b->w, c->c[i] * c->w, &t->c[i], &t->cx[i], &t->cy[i]);
+            plane(d1x, d1y, d2x, d2y, inv, a->c[i] * wa, b->c[i] * wb, c->c[i] * wc, &t->c[i], &t->cx[i], &t->cy[i]);
         } else {
             t->c[i] = a->c[i];
         }
@@ -686,9 +957,21 @@ static void add_tri(const corner_t* a, const corner_t* b, const corner_t* c, con
     t->th          = (uint16_t)tex->size.y;
 
     const bool solid = a->c[3] >= 255.0f && b->c[3] >= 255.0f && c->c[3] >= 255.0f;
-    const int  mix   = blend_mode == RENDER_BLEND_LIGHTER ? MIX_ADD : (solid ? MIX_SOLID : MIX_ALPHA);
-    const int  zmode = !depth_test ? Z_OFF : (depth_write ? Z_TEST_WRITE : Z_TEST);
-    t->mode          = (uint8_t)span_mode(zmode, gouraud, mix);
+    t->mix           = blend_mode == RENDER_BLEND_LIGHTER ? MIX_ADD : (solid ? MIX_SOLID : MIX_ALPHA);
+    t->zmode         = !depth_test ? Z_OFF : (depth_write ? Z_TEST_WRITE : Z_TEST);
+    t->holes         = tex->holes;
+    t->levels        = tex->levels;
+    bool dim         = true;  // no channel over 1.0
+    for (int i = 0; i < 3; i++) {
+        dim = dim && a->c[i] <= 128.0f && b->c[i] <= 128.0f && c->c[i] <= 128.0f;
+    }
+    if (gouraud) {
+        t->shade = dim ? SHADE_SOFT_LOW : SHADE_SOFT;
+    } else if (dim && a->c[0] == a->c[1] && a->c[1] == a->c[2] && ((int32_t)a->c[0] & 3) == 0) {
+        t->shade = SHADE_GREY;
+    } else {
+        t->shade = dim ? SHADE_FLAT_LOW : SHADE_FLAT;
+    }
 }
 
 static inline void to_screen(corner_t* c) {
@@ -762,6 +1045,20 @@ static void push_tri(const vertex_t* verts, const texture_t* tex) {
         (in[0].y > t * in[0].w && in[1].y > t * in[1].w && in[2].y > t * in[2].w) ||
         (in[0].y < -b * in[0].w && in[1].y < -b * in[1].w && in[2].y < -b * in[2].w)) {
         return;
+    }
+
+    // The same test as in add_tri(), before the work for the colours.
+    if (cull_backface && in[0].w >= NEAR_PLANE && in[1].w >= NEAR_PLANE && in[2].w >= NEAR_PLANE) {
+        corner_t p[3];
+        for (int i = 0; i < 3; i++) {
+            p[i].x = in[i].x;
+            p[i].y = in[i].y;
+            p[i].w = in[i].w;
+            to_screen(&p[i]);
+        }
+        if ((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[2].x - p[0].x) * (p[1].y - p[0].y) >= 0.0f) {
+            return;
+        }
     }
 
     float visible = 0.0f;
@@ -849,10 +1146,40 @@ void render_push_2d_tile(vec2i_t pos, vec2i_t uv_offset, vec2i_t uv_size, vec2i_
 
 // Textures ------------------------------------------------------------------
 
-static void convert_texels(uint16_t* out, const rgba_t* in, size_t n) {
+// Returns whether there are texels that are not drawn.
+static bool convert_texels(uint16_t* out, const rgba_t* in, size_t n) {
+    uint16_t all = TEXEL_SOLID;
     for (size_t i = 0; i < n; i++) {
         const rgba_t c = in[i];
         out[i] = (uint16_t)((c.a ? TEXEL_SOLID : 0) | (c.r >> 3) << 10 | (c.g >> 3) << 5 | c.b >> 3);
+        all &= out[i];
+    }
+    return all == 0;
+}
+
+// Half the size, rounded up. A texel is solid when half of its four are.
+static void halve_texels(uint16_t* restrict out, const uint16_t* restrict in, int w, int h) {
+    for (int y = 0; y < h; y += 2) {
+        const uint16_t* const next = y + 1 < h ? in + w : in;
+        for (int x = 0; x < w; x += 2) {
+            const int      x1   = x + 1 < w ? x + 1 : x;
+            const uint32_t t[4] = {in[x], in[x1], next[x], next[x1]};
+            uint32_t       rb = 0, g = 0, n = 0;
+            for (int i = 0; i < 4; i++) {
+                if (t[i] & TEXEL_SOLID) {
+                    rb += (t[i] & 0x7c00u) << 6 | (t[i] & 0x1fu);
+                    g += t[i] >> 5 & 31;
+                    n++;
+                }
+            }
+            if (n < 2) {
+                *out++ = 0;
+                continue;
+            }
+            const uint32_t r = rb >> 16, b = rb & 0xffffu;
+            *out++ = (uint16_t)(TEXEL_SOLID | (r + n / 2) / n << 10 | (g + n / 2) / n << 5 | (b + n / 2) / n);
+        }
+        in += 2 * w;
     }
 }
 
@@ -860,10 +1187,24 @@ uint16_t render_texture_create(uint32_t width, uint32_t height, rgba_t* pixels) 
     error_if(textures_len >= TEXTURES_MAX, "TEXTURES_MAX reached");
     texture_t* t = &textures[textures_len];
     t->size      = vec2i(width, height);
-    // An empty image still gets a texel to read.
     const size_t n = (size_t)width * height;
-    t->pixels      = mem_bump((uint32_t)((n ? n : 1) * sizeof(uint16_t)));
-    convert_texels(t->pixels, pixels, n);
+    // Pictures for the whole screen are not for the race.
+    t->levels    = width >= 8 && height >= 8 && n <= 256 * 256;
+    size_t all   = n ? n : 1;  // an empty image still gets a texel to read
+    for (uint32_t i = 1, w = width, h = height; t->levels && i < LEVELS; i++) {
+        w = (w + 1) >> 1;
+        h = (h + 1) >> 1;
+        all += (size_t)w * h;
+    }
+    t->pixels       = mem_bump((uint32_t)(all * sizeof(uint16_t)));
+    t->holes        = convert_texels(t->pixels, pixels, n);
+    uint16_t* level = t->pixels;
+    for (int i = 1, w = (int)width, h = (int)height; t->levels && i < LEVELS; i++) {
+        halve_texels(level + w * h, level, w, h);
+        level += w * h;
+        w = (w + 1) >> 1;
+        h = (h + 1) >> 1;
+    }
     return (uint16_t)textures_len++;
 }
 
@@ -875,8 +1216,9 @@ vec2i_t render_texture_size(uint16_t texture_index) {
 void render_texture_replace_pixels(int16_t texture_index, rgba_t* pixels) {
     error_if(texture_index < 0 || (uint32_t)texture_index >= textures_len, "Invalid texture %d", texture_index);
     wo_render_wait_idle();
-    const texture_t* t = &textures[texture_index];
-    convert_texels(t->pixels, pixels, (size_t)t->size.x * t->size.y);
+    texture_t* t = &textures[texture_index];
+    t->holes     = convert_texels(t->pixels, pixels, (size_t)t->size.x * t->size.y);
+    t->levels    = false;
 }
 
 uint16_t render_textures_len(void) {
@@ -898,3 +1240,38 @@ void render_textures_reset(uint16_t len) {
 void render_textures_dump(const char* path) {
     (void)path;
 }
+
+#ifndef WO_RELEASE
+// Draws the last frame again on this core alone, whole and with parts left out.
+void wo_render_bench(void (*report)(const char* name, uint32_t cycles, uint32_t instructions, uint32_t triangles)) {
+    wo_render_wait_idle();
+    job_t* const job = &jobs[building ^ 1];
+    static const struct {
+        const char* name;
+        bool        no_levels, no_memory, sky_first, no_pixels;
+    } runs[] = {
+        {"as it is", false, false, false, false},
+        {"sky first", false, false, true, false},
+        {"one texture size", true, false, false, false},
+        {"texels from internal RAM", false, true, false, false},
+        {"set-up without pixels", false, false, false, true},
+    };
+    for (size_t i = 0; i < sizeof(runs) / sizeof(runs[0]); i++) {
+        bench_no_levels = runs[i].no_levels;
+        bench_no_memory = runs[i].no_memory;
+        bench_sky_first = runs[i].sky_first;
+        bench_no_pixels = runs[i].no_pixels;
+        uint32_t cycles, instructions;
+        wo_counters(&cycles, &instructions);
+        atomic_store(&job->next_band, 0);
+        draw_bands(job, &band_memory[0]);
+        uint32_t cycles_end, instructions_end;
+        wo_counters(&cycles_end, &instructions_end);
+        report(runs[i].name, cycles_end - cycles, instructions_end - instructions, job->len);
+    }
+    bench_no_levels = bench_no_memory = bench_sky_first = bench_no_pixels = false;
+    // The picture as it was.
+    atomic_store(&job->next_band, 0);
+    draw_bands(job, &band_memory[0]);
+}
+#endif
