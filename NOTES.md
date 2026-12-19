@@ -89,6 +89,8 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
 - Build 5: the left stick steers and pitches and L2 and R2 are the air brakes,
   unless the player bound them to something else. Upstream binds the sticks for
   the menus only. Dead zone 0.2. The log has a line when an axis first moves.
+  Human, with the gamepad: half a push turns gently, the nose stays level, L2 and
+  R2 brake; "everything is perfect".
 
 ## Lessons for the skill
 
@@ -116,5 +118,5 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   yes. Belongs: diagnostics.md.
 - An engine can read analog sticks and still not bind them by default: ask for a
   race with the pad in the first playtest that has one, and look at the default
-  bindings in the source. Source: wo_input.c, bind_free_axes(). Badge: not yet.
+  bindings in the source. Source: wo_input.c, bind_free_axes(). Badge: yes.
   Belongs: input.md.
