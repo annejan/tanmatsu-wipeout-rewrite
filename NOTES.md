@@ -62,6 +62,9 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
 - Build 3: the tails. A fin has two faces in one plane and they fought for each
   pixel: back faces were only dropped after the first race had asked for it. The
   GL renderer drops them from the start.
+  Human: "this plays well". Log, 4 s averages: intro 43 to 59 fps, menus 60,
+  race 27 on average, 19 to 34. Raster is the limit: 46 to 84 ms a frame on two
+  cores, game 11 to 23 ms.
 
 ## Lessons for the skill
 
