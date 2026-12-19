@@ -92,6 +92,9 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   the menus only. Dead zone 0.2. The log has a line when an axis first moves.
   Human, with the gamepad: half a push turns gently, the nose stays level, L2 and
   R2 brake; "everything is perfect".
+- 0.1.0 (revision 1, tag v0.1.0, 47a6556), 2026-12-19: published. The build from
+  GitHub Actions on the badge, human: "it played perfectly". App repository:
+  https://github.com/Nicolai-Electronics/app-repository/pull/332
 
 ## Lessons for the skill
 
@@ -121,3 +124,6 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   race with the pad in the first playtest that has one, and look at the default
   bindings in the source. Source: wo_input.c, bind_free_axes(). Badge: yes.
   Belongs: input.md.
+- Read upstream's README on its licence before you offer the human the choice to
+  publish: this one says the code may come from a leak. Source: README.md,
+  Licence. Badge: no. Belongs: choosing.md.
