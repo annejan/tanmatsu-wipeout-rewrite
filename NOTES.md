@@ -43,15 +43,31 @@
 
 ## Builds
 
-Build 1 (debug, 7f21362) is on the card, not started yet. 2026-12-19: debug 799 KB, release 634 KB. PC: 400
-random scenes against render_software.c, 0.5% of the pixels differ on average
-(rounding in blends); ThreadSanitizer reports nothing. The whole game with the
-disc's data: intro, menus and a race on each of the 7 circuits in both classes
-under ASan and UBSan, no memory errors. 3700 to 5800 triangles a frame
-offered, 800 to 1300 drawn, 2469 at most (the list holds 8192).
+PC (tools/host): 400 random scenes against render_software.c, 0.5% of the
+pixels differ on average (rounding in blends); ThreadSanitizer reports nothing.
+A race on each of the 7 circuits in both classes under ASan and UBSan: no memory
+errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
+(the list holds 8192).
+
+- Build 1 (7f21362), 2026-12-19, first boot: plays. Menus 60 fps, races 27 to
+  37. Human: intro sound jittery; "texturing artifacts" on the rotating things
+  when you choose a craft; what are the controls? Log: the intro fell to 9 to 25
+  fps (MPEG decoding), the mixer took 400 ms a second in a race.
+- Build 2 (d1e9567): own mixer (about 100 ms a second), intro at 15 pictures a
+  second with the sound 0.3 s ahead, controls screen at the start, autorun.txt.
+  Unattended: races 21 to 34 fps; a frame is game 10 to 29 ms, raster 44 to 64 ms
+  on two cores. The pictures from the badge are the PC's (menus and race), so
+  the artifacts are not a renderer fault on the P4. Human: "looks quite fast".
 
 ## Lessons for the skill
 
 - An upstream without a licence cannot be linked with the port kit's GPL
   components (tpk_crashlog, tpk_profiler, tpk_audio_ring) in a binary that
   is given away. Source: LICENSE. Badge: no. Belongs: choosing.md.
+- A key script with fixed time steps that runs on the PC and on the badge, with
+  pictures saved on the card, proves the badge's renderer against the PC's
+  without a human. Source: wo_autorun.c, wo_script.h (d1e9567). Badge: yes.
+  Belongs: diagnostics.md.
+- ffmpeg reads a PlayStation intro (-f psxstr) from raw 2352-byte sectors.
+  MPEG-1 at 15 fps needs -strict unofficial and a decoder that knows rate code 9.
+  Source: tools/data/prepare_data.py. Badge: not yet. Belongs: audio.md.
