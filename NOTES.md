@@ -94,7 +94,8 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   R2 brake; "everything is perfect".
 - 0.1.0 (revision 1, tag v0.1.0, 47a6556), 2026-12-19: published. The build from
   GitHub Actions on the badge, human: "it played perfectly". App repository:
-  https://github.com/Nicolai-Electronics/app-repository/pull/332
+  https://github.com/Nicolai-Electronics/app-repository/pull/332, merged after the
+  human talked the licence risk over with Renze. No answer from phoboslab yet.
 
 ## Lessons for the skill
 

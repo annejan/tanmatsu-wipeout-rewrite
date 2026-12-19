@@ -8,6 +8,9 @@ keyboard and a USB gamepad. The picture is 400x240 at twice the size. A race run
 at 35 fps on average, 23 in the busiest scenes and 46 at best. Menus run at 60.
 A championship played to the end is not tested.
 
+Install it from the badge's app repository (wipEout), or take the binary from the
+[releases](https://github.com/annejan/tanmatsu-wipeout-rewrite/releases).
+
 ## Game data
 
 The app has no game data. Make the folder from your own disc, the
