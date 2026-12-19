@@ -1,0 +1,7 @@
+version = 1
+
+[[annotations]]
+path = ["metadata/**", "sdkconfigs/**", "partition_tables/**", "esp_idf_project_configuration.json", "README.md", "NOTES.md", "LICENSE", "REUSE.toml", ".gitmodules", ".gitignore", ".github/**", "dependencies.lock"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"

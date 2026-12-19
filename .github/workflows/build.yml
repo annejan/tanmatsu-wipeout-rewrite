@@ -1,0 +1,42 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The repository's own files. The submodules (the engine
+      # and port-kit) are not checked.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install reuse
+      - run: reuse lint
+
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.0.2
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [tanmatsu]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          # The release build: no log, crash report or other debugging aids.
+          make build DEVICE=${{ matrix.device }} RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
+          cp build/${{ matrix.device }}-release/application.bin wipeout-${{ matrix.device }}.bin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wipeout-${{ matrix.device }}
+          path: wipeout-${{ matrix.device }}.bin

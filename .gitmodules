@@ -1,0 +1,6 @@
+[submodule "components/wipeout/wipeout-rewrite"]
+	path = components/wipeout/wipeout-rewrite
+	url = https://github.com/phoboslab/wipeout-rewrite
+[submodule "port-kit"]
+	path = port-kit
+	url = https://github.com/annejan/tanmatsu-port-kit

@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+#
+# The engine keeps its memory in static arrays: mem.c alone has 16 MB. They go
+# to PSRAM (CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY). The port's own files
+# stay in internal RAM.
+
+[scheme:wo_extram_bss]
+entries:
+    bss -> extern_ram
+    common -> extern_ram
+
+[mapping:wipeout]
+archive: libwipeout.a
+entries:
+    if ESP_ALLOW_BSS_SEG_EXTERNAL_MEMORY = y:
+        * (wo_extram_bss)
+        wo_render (default)
+        wo_os_esp (default)
+        wo_input (default)
+        wo_tanmatsu (default)
+        wo_crash (default)
+        input (default)
+        system (default)

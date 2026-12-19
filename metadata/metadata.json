@@ -1,0 +1,28 @@
+{
+  "name": "wipEout",
+  "description": "wipEout (1995) on phoboslab's wipEout Rewrite. Bring your own data - the wipeout folder on the SD card.",
+  "repository_url": "https://github.com/annejan/tanmatsu-wipeout-rewrite",
+  "categories": [
+    "games"
+  ],
+  "version": "0.0.1",
+  "icon": {
+    "16x16": "icon16.png",
+    "32x32": "icon32.png",
+    "64x64": "icon64.png"
+  },
+  "author": "Psygnosis, phoboslab (wipEout Rewrite) - Tanmatsu port by Anne Jan Brouwer",
+  "license_type": "MIT",
+  "license_file": "LICENSE",
+  "application": [
+    {
+      "targets": [
+        "tanmatsu"
+      ],
+      "revision": 0,
+      "bsp_version": 2,
+      "type": "appfs",
+      "executable": "wipeout.bin"
+    }
+  ]
+}
