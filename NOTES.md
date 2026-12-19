@@ -81,7 +81,12 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   - Set-up is still about half of the raster time; texture reads from PSRAM cost
     only about 5% (wo_render_bench(), in the log of an autorun with pictures).
   Pictures differ from build 3 in 0.1% of the pixels, but for the smaller
-  textures far away. Not played by the human yet.
+  textures far away.
+  Human, with a USB gamepad: "everything looked great"; only the d-pad works, not
+  the analog inputs.
+- Build 5: the left stick steers and pitches and L2 and R2 are the air brakes,
+  unless the player bound them to something else. Upstream binds the sticks for
+  the menus only. Dead zone 0.2. The log has a line when an axis first moves.
 
 ## Lessons for the skill
 
@@ -107,3 +112,7 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   from internal RAM) and read mcycle and minstret: it says in one run whether
   set-up, instructions or PSRAM is the limit. Source: wo_render_bench(). Badge:
   yes. Belongs: diagnostics.md.
+- An engine can read analog sticks and still not bind them by default: ask for a
+  race with the pad in the first playtest that has one, and look at the default
+  bindings in the source. Source: wo_input.c, bind_free_axes(). Badge: not yet.
+  Belongs: input.md.

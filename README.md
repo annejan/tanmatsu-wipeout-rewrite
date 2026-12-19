@@ -37,7 +37,9 @@ Saved games (`save.dat`) go in the same folder.
 | Volume keys | volume |
 | Power button | back to the launcher |
 
-A USB gamepad works too. The sticks must be bound in Options, Controls.
+A USB gamepad works too: the d-pad or the left stick steers, A is thrust, X
+fires, Y changes the view, and the shoulder buttons or the triggers are the air
+brakes. Options, Controls changes them.
 
 Options, Video: resolution NATIVE is 400x240 over the whole panel, 240P is
 320x240 in the shape of a television, 480P is the panel's own 800x480 (slow).

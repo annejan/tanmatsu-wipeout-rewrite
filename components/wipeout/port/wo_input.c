@@ -23,6 +23,7 @@
 #include "freertos/task.h"
 #include "input.h"
 #include "tpk_audio.h"
+#include "wipeout/game.h"
 #include "wo_tanmatsu.h"
 
 static const char TAG[] = "wo-input";
@@ -132,10 +133,50 @@ static void set_pad(button_t button, float state) {
     }
 }
 
+// The rest of the way counts from the edge of the dead zone. Wide, so that the
+// ship does not pitch when it only steers.
+static float past_dead_zone(float v) {
+    const float dead = 0.2f;
+    v                = (v - dead) / (1.0f - dead);
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
 static void set_axis(button_t low, button_t high, uint8_t value) {
     const float v = ((float)value - 128.0f) / 127.0f;
-    set_pad(low, v < -0.1f ? (v < -1.0f ? 1.0f : -v) : 0.0f);
-    set_pad(high, v > 0.1f ? v : 0.0f);
+    set_pad(low, past_dead_zone(-v));
+    set_pad(high, past_dead_zone(v));
+}
+
+// The engine has one gamepad button for each action, and gives steering to the
+// d-pad: in a race the sticks and triggers do nothing. They get these actions as
+// well, as long as the player has not bound them to something else in the menu.
+static void bind_free_axes(void) {
+    static const struct {
+        uint8_t button, action;
+    } extra[] = {
+        {INPUT_GAMEPAD_L_STICK_UP, A_UP},           {INPUT_GAMEPAD_L_STICK_DOWN, A_DOWN},
+        {INPUT_GAMEPAD_L_STICK_LEFT, A_LEFT},       {INPUT_GAMEPAD_L_STICK_RIGHT, A_RIGHT},
+        {INPUT_GAMEPAD_L_TRIGGER, A_BRAKE_LEFT},    {INPUT_GAMEPAD_R_TRIGGER, A_BRAKE_RIGHT},
+    };
+    for (size_t i = 0; i < sizeof(extra) / sizeof(extra[0]); i++) {
+        if (input_bound_to_action(extra[i].button) == INPUT_ACTION_NONE) {
+            input_bind(INPUT_LAYER_USER, extra[i].button, extra[i].action);
+        }
+    }
+}
+
+// For the log: which axes of this pad have moved, once each.
+static void log_axes(const gamepad_report_t* g, bool present) {
+    static uint8_t seen;
+    const uint8_t  now = (uint8_t)((g->lx < 64 || g->lx > 192) | (g->ly < 64 || g->ly > 192) << 1 |
+                                  (g->rx < 64 || g->rx > 192) << 2 | (g->ry < 64 || g->ry > 192) << 3 |
+                                  (g->lt > 128) << 4 | (g->rt > 128) << 5);
+    if (!present) {
+        seen = 0;
+    } else if (now & ~seen) {
+        seen |= now;
+        ESP_LOGI(TAG, "Gamepad axes: left %d %d, right %d %d, triggers %d %d", g->lx, g->ly, g->rx, g->ry, g->lt, g->rt);
+    }
 }
 
 static void pump_gamepad(void) {
@@ -149,6 +190,10 @@ static void pump_gamepad(void) {
     if (!present) {  // unplugged: let go of everything
         memset(&g, 0, sizeof(g));
         g.lx = g.ly = g.rx = g.ry = 128;
+    }
+    log_axes(&g, present);
+    if (present) {
+        bind_free_axes();
     }
     set_pad(INPUT_GAMEPAD_A, g.buttons.a);
     set_pad(INPUT_GAMEPAD_B, g.buttons.b);
