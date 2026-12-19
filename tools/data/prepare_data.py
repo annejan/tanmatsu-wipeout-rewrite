@@ -205,8 +205,8 @@ def main():
             # The game draws it over the whole screen: the bars keep the shape.
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-y", "-f", "psxstr", "-i", stream,
-                 "-vf", "pad=320:240:0:(oh-ih)/2", "-r", "30", "-c:v", "mpeg1video", "-b:v", "1200k",
-                 "-maxrate", "1500k", "-bufsize", "400k", "-bf", "0", "-c:a", "mp2", "-ar", "44100", "-ac", "2",
+                 "-vf", "pad=320:240:0:(oh-ih)/2", "-r", "15", "-strict", "unofficial", "-c:v", "mpeg1video", "-b:v", "1000k",
+                 "-maxrate", "1200k", "-bufsize", "400k", "-bf", "0", "-c:a", "mp2", "-ar", "44100", "-ac", "2",
                  "-b:a", "128k", "-f", "mpeg", os.path.join(out, "intro.mpeg")],
                 check=True,
             )

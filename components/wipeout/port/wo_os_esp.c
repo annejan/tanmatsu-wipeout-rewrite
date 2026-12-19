@@ -67,6 +67,18 @@ void wo_present_wait(void) {
     tpk_display_present_wait();
 }
 
+static const uint16_t* last_picture;
+static int             last_width, last_height;
+
+const uint16_t* wo_os_last_picture(int* width, int* height) {
+    *width  = last_width;
+    *height = last_height;
+    return last_picture;
+}
+
 void wo_present(const uint16_t* picture, int width, int height) {
+    last_picture = picture;
+    last_width   = width;
+    last_height  = height;
     tpk_display_present_async_sized(picture, (size_t)width, (size_t)height, 0);
 }

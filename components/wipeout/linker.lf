@@ -19,6 +19,7 @@ entries:
         wo_os_esp (default)
         wo_input (default)
         wo_tanmatsu (default)
+        wo_autorun (default)
         wo_crash (default)
         input (default)
         system (default)

@@ -4,8 +4,7 @@
 // The whole game on the PC with the port's renderer and no window. Time runs
 // at 30 frames a second whatever the PC does, and a script presses the keys.
 //   game <folder that holds wipeout/> <frames> <folder for pictures> [every n] [script]
-// The script is "frame:button[:frames held]", comma separated, with the names
-// of src/input.c: 60:RETURN,200:X:300
+// The script: wo_script.h. With WO_AUDIO=file the sound goes there, as raw s16.
 // The number of frames, triangles and the time of the rasteriser go to stdout.
 
 #include <stdlib.h>
@@ -19,6 +18,7 @@
 #include "system.h"
 #include "utils.h"
 #include "wo_render.h"
+#include "wo_script.h"
 
 static const char* root;
 static int         frame;
@@ -55,21 +55,17 @@ int main(int argc, char** argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     system_init();
     uint32_t most = 0;
+    FILE* audio = getenv("WO_AUDIO") ? fopen(getenv("WO_AUDIO"), "wb") : NULL;
     for (frame = 1; frame <= frames && !quit; frame++) {
-        char copy[4096];
-        snprintf(copy, sizeof(copy), "%s", script);
-        for (char* p = strtok(copy, ","); p; p = strtok(NULL, ",")) {
-            int  from, held = 2;
-            char name[32];
-            if (sscanf(p, "%d:%31[^:]:%d", &from, name, &held) < 2) continue;
-            const button_t b = input_name_to_button(name);
-            if (b == INPUT_INVALID) { fprintf(stderr, "no button %s\n", name); return 2; }
-            if (frame == from) input_set_button_state(b, 1.0f);
-            if (frame == from + held) input_set_button_state(b, 0.0f);
-        }
+        wo_script_keys(script, frame);
         system_update();
         float samples[1470 * 2];
         if (mix) mix(samples, 1470 * 2);
+        for (int i = 0; audio && i < 1470 * 2; i++) {
+            const float s = samples[i] * 32767.0f;
+            const int16_t v = s > 32767.0f ? 32767 : s < -32768.0f ? -32768 : (int16_t)s;
+            fwrite(&v, 2, 1, audio);
+        }
         const uint32_t tris = render_frame_get_stats()->num_tris;
         most = tris > most ? tris : most;
         if (every && frame % every == 0) {
@@ -79,6 +75,7 @@ int main(int argc, char** argv) {
             host_write_ppm(path, host_shown, host_shown_w, host_shown_h);
         }
     }
+    if (audio) fclose(audio);
     wo_render_stats_t s;
     wo_render_wait_idle();
     wo_render_take_stats(&s);

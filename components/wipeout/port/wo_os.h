@@ -32,3 +32,6 @@ uint16_t* wo_picture(int index);
 void wo_present_wait(void);
 // Offers a picture to the panel and returns at once.
 void wo_present(const uint16_t* picture, int width, int height);
+
+// The picture of the last wo_present(). For tests, with the renderer idle.
+const uint16_t* wo_os_last_picture(int* width, int* height);

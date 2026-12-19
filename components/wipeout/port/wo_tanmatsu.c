@@ -33,6 +33,7 @@
 #include "tpk_sdlog.h"
 #include "utils.h"
 #include "wipeout/sfx.h"
+#include "wo_autorun.h"
 #include "wo_input.h"
 #include "wo_render.h"
 
@@ -78,7 +79,7 @@ vec2i_t platform_screen_size(void) {
 }
 
 double platform_now(void) {
-    return (double)esp_timer_get_time() * 1e-6;
+    return wo_autorun_active() ? wo_autorun_time() : (double)esp_timer_get_time() * 1e-6;
 }
 
 bool platform_get_fullscreen(void) {
@@ -208,10 +209,15 @@ void __wrap_sfx_set_external_mix_cb(void (*cb)(float*, uint32_t)) {
 
 static void game_task(void* arg) {
     (void)arg;
+    wo_autorun_begin();
     system_init();
     while (!atomic_load(&wants_to_exit)) {
         wo_input_pump();
+        wo_autorun_keys();
         system_update();
+        if (wo_autorun_frame_done()) {
+            break;
+        }
     }
     system_cleanup();
     ESP_LOGI(TAG, "The game stopped");
@@ -278,7 +284,7 @@ void wo_tanmatsu_start(wo_fatal_fn fatal) {
         fatal("Not enough memory to start the game.");
     }
 #ifndef WO_RELEASE
-    xTaskCreatePinnedToCore(heartbeat_task, "wo-heartbeat", 4096, NULL, 2, NULL, 1);
+    xTaskCreatePinnedToCore(heartbeat_task, "wo-heartbeat", 4096, NULL, 7, NULL, 1);
 #endif
 }
 

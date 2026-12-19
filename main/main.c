@@ -110,6 +110,35 @@ static const char* missing_file(void) {
     return NULL;
 }
 
+// The keys, for a few seconds or until one goes down.
+static void show_controls(void) {
+    show_screen("Up, Down      nose down, nose up\n"
+                "Left, Right   steer\n"
+                "X             thrust, select in menus\n"
+                "C, V          air brake left, right\n"
+                "Z             fire\n"
+                "A             change the view\n"
+                "Enter, Esc    pause\n"
+                "Volume keys   volume\n"
+                "Power button  leave the game\n\n"
+                "Change them in Options, Controls.",
+                "Press any key to start");
+    QueueHandle_t queue = NULL;
+    struct stat   st;
+    if (stat(WO_DATA_DIR "/autorun.txt", &st) == 0 || bsp_input_get_queue(&queue) != ESP_OK) {
+        return;
+    }
+    xQueueReset(queue);
+    const TickType_t  start = xTaskGetTickCount();
+    bsp_input_event_t event;
+    while (xTaskGetTickCount() - start < pdMS_TO_TICKS(6000)) {
+        if (xQueueReceive(queue, &event, pdMS_TO_TICKS(100)) == pdTRUE && event.type == INPUT_EVENT_TYPE_SCANCODE &&
+            (event.args_scancode.scancode & BSP_INPUT_SCANCODE_RELEASE_MODIFIER) == 0) {
+            break;
+        }
+    }
+}
+
 void app_main(void) {
     const bool crashed = crash_pending();
 
@@ -173,7 +202,7 @@ void app_main(void) {
         return;
     }
 
-    show_screen("Loading...", "Power button: leave the game");
+    show_controls();
     tpk_sdlog_flush();
     wo_tanmatsu_start(fatal_message);
 }

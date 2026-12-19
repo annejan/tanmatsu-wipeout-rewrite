@@ -12,12 +12,25 @@ endif()
 
 file(GLOB engine ${UP}/wipeout/*.c)
 list(APPEND engine ${UP}/input.c ${UP}/mem.c ${UP}/system.c ${UP}/types.c ${UP}/utils.c)
-set(port port/wo_render.c port/wo_os_esp.c port/wo_input.c port/wo_tanmatsu.c port/wo_crash.c)
+idf_build_get_property(PYTHON PYTHON)
+# Two files with small changes, as copies in the build folder (tools/patch.py).
+set(GEN ${CMAKE_CURRENT_BINARY_DIR}/gen)
+set(PATCH ${CMAKE_CURRENT_LIST_DIR}/../../tools/patch.py)
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    file(MAKE_DIRECTORY ${GEN})
+    foreach(name sfx.c intro.c)
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${UP}/wipeout/${name} ${PATCH})
+        execute_process(COMMAND ${PYTHON} ${PATCH} ${UP}/wipeout/${name} ${GEN}/${name} COMMAND_ERROR_IS_FATAL ANY)
+        list(REMOVE_ITEM engine ${UP}/wipeout/${name})
+        list(APPEND engine ${GEN}/${name})
+    endforeach()
+endif()
+set(port port/wo_render.c port/wo_autorun.c port/wo_os_esp.c port/wo_input.c port/wo_tanmatsu.c port/wo_crash.c)
 
 idf_component_register(
     SRCS ${engine} ${port}
     INCLUDE_DIRS port
-    PRIV_INCLUDE_DIRS ${UP} ${UP}/libs
+    PRIV_INCLUDE_DIRS ${UP} ${UP}/libs ${UP}/wipeout
     PRIV_REQUIRES badge-bsp esp_timer esp_pm bootloader_support tpk_display tpk_audio tpk_sdlog tpk_badge_hid
     LDFRAGMENTS linker.lf
 )

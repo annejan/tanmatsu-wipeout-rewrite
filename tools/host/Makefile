@@ -22,9 +22,14 @@ $(OUT)/render_test: render_test.c host_os.c $(PORT)/wo_render.c $(PORT)/wo_os.h 
 	$(CC) $(CFLAGS) render_test.c host_os.c $(PORT)/wo_render.c $(UP)/mem.c $(UP)/types.c $(UP)/utils.c $(OUT)/up_render.o -o $@ $(LDLIBS)
 
 # The whole game, no window: see game_main.c.
-GAME_SRC := $(wildcard $(UP)/wipeout/*.c) $(UP)/input.c $(UP)/mem.c $(UP)/system.c $(UP)/types.c $(UP)/utils.c
-$(OUT)/game: game_main.c host_os.c $(PORT)/wo_render.c $(GAME_SRC)
-	$(CC) $(CFLAGS) -w $^ -o $@ $(LDLIBS)
+# sfx.c and intro.c as CMakeLists.txt changes them.
+PATCHED := $(OUT)/sfx.c $(OUT)/intro.c
+$(OUT)/%.c: $(UP)/wipeout/%.c ../patch.py
+	@mkdir -p $(OUT)
+	python3 ../patch.py $< $@
+GAME_SRC := $(filter-out $(UP)/wipeout/sfx.c $(UP)/wipeout/intro.c,$(wildcard $(UP)/wipeout/*.c)) $(PATCHED) $(UP)/input.c $(UP)/mem.c $(UP)/system.c $(UP)/types.c $(UP)/utils.c
+$(OUT)/game: game_main.c host_os.c $(PORT)/wo_render.c $(GAME_SRC) | $(PORT)/wo_mix.inc
+	$(CC) $(CFLAGS) -I$(UP)/wipeout -w $^ -o $@ $(LDLIBS)
 
 .PHONY: test tsan game
 game: $(OUT)/game
