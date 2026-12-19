@@ -2,9 +2,9 @@
 
 ## The human's answers
 
-- 2026-12-19: "wipEout Rewrite sounds like a fun game to port". Asked, no
-  answer yet: the game data (none on disk), and whether to publish, as
-  upstream has no licence.
+- 2026-12-19: "wipEout Rewrite sounds like a fun game to port". - 2026-12-19: game data: ~/Downloads/WipEout.7z, a disc image of SCUS-94301
+  (NTSC-U, 1 data and 8 audio tracks).
+- Asked, no answer yet: whether to publish, as upstream has no licence.
 
 ## Decisions
 
@@ -25,6 +25,12 @@
 - -fsingle-precision-constant and port/wo_prefix.h keep doubles out of the hot
   code. Left in double: system_time() and system_tick().
 
+- tools/data/prepare_data.py makes the card's folder from the disc. class.prm
+  and champ.prm have lit polygons (types 16 and 18) and normals, which the
+  engine refuses: the light is baked into colours. The intro is a PlayStation
+  stream that ffmpeg reads (-f psxstr) from raw 2352-byte sectors.
+- Songs 9 to 11 are not on the disc: platform_open_asset() plays 1 to 3.
+
 ## Badge protocol
 
 - MCP server: badge_claim (sd_folders: /sd/wipeout), appfs_install, app_start,
@@ -34,7 +40,10 @@
 
 None on the badge yet. 2026-12-19: debug 799 KB, release 634 KB. PC: 400
 random scenes against render_software.c, 0.5% of the pixels differ on average
-(rounding in blends); ThreadSanitizer reports nothing.
+(rounding in blends); ThreadSanitizer reports nothing. The whole game with the
+disc's data: intro, menus and a race on each of the 7 circuits in both classes
+under ASan and UBSan, no memory errors. 3700 to 5800 triangles a frame
+offered, 800 to 1300 drawn, 2469 at most (the list holds 8192).
 
 ## Lessons for the skill
 

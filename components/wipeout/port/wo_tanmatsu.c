@@ -105,7 +105,15 @@ static const char* card_path(const char* name) {
 FILE* platform_open_asset(const char* name, const char* mode) {
     char path[160];
     snprintf(path, sizeof(path), WO_SD_MOUNT "/%s", name);
-    return fopen(path, mode);
+    FILE* f = fopen(path, mode);
+    int   track;
+    if (f == NULL && sscanf(name, "wipeout/music/track%d.qoa", &track) == 1 && track > 8) {
+        // The engine picks from 11 songs and the NTSC disc has 8: play one
+        // of those instead of silence.
+        snprintf(path, sizeof(path), WO_DATA_DIR "/music/track%02d.qoa", track - 8);
+        f = fopen(path, mode);
+    }
+    return f;
 }
 
 bool platform_asset_exists(const char* name) {

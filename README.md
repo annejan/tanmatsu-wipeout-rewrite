@@ -3,23 +3,23 @@
 [wipEout Rewrite](https://github.com/phoboslab/wipeout-rewrite) by phoboslab,
 on the [Tanmatsu](https://badge.team) badge (ESP32-P4, no GPU).
 
-Status: it builds, and its renderer is tested on a PC. It has not run on a
-badge yet.
+Status: it builds, and the whole game runs on a PC with the port's renderer.
+It has not run on a badge yet.
 
 ## Game data
 
-The app has no game data. Put your own in the folder `wipeout` in the root of
-the SD card:
+The app has no game data. Make the folder from your own disc, the
+PlayStation's NTSC version (SCUS-94301) as a `.cue` with one `.bin` for each
+track:
 
 ```
-/wipeout/common/      models and textures (the PlayStation's NTSC version,
-                      and some menu models of the PC version: msdos, pad1, ...)
-/wipeout/sound/       wipeout.vb
-/wipeout/textures/
-/wipeout/track01/ to /wipeout/track14/
-/wipeout/music/       track01.qoa to track11.qoa (optional, QOA format)
-/wipeout/intro.mpeg   the intro as MPEG-1 (optional)
+tools/data/prepare_data.py WipEout.cue /path/to/sdcard
 ```
+
+It writes the folder `wipeout` (130 MB): the game's files, the 8 music tracks
+as QOA and the intro as MPEG-1. Two menu models that wipEout Rewrite takes from
+the PC version (`common/leeg`, `common/msdos`) are made from the disc's own.
+It needs Python 3, a C compiler and ffmpeg.
 
 Saved games (`save.dat`) go in the same folder.
 
