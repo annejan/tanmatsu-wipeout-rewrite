@@ -53,9 +53,9 @@
 #define BENCH(x) 0
 #else
 #define BENCH(x) (x)
-#endif
 // For wo_render_bench(): what to leave out.
 static bool bench_no_levels, bench_no_memory, bench_sky_first, bench_no_pixels;
+#endif
 
 typedef struct {
     vec2i_t   size;
