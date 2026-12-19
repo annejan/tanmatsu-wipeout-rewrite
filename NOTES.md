@@ -3,9 +3,10 @@
 ## The human's answers
 
 - 2026-12-19: "wipEout Rewrite sounds like a fun game to port".
-- 2026-12-19: game data: ~/Downloads/WipEout.7z, a disc image of SCUS-94301
+- 2026-12-19: game data: a disc image of SCUS-94301
   (NTSC-U, 1 data and 8 audio tracks).
-- Asked, no answer yet: whether to publish, as upstream has no licence.
+- 2026-12-19: publish it in the app repository, although upstream has no licence.
+  The human has sent phoboslab a message.
 
 ## Decisions
 

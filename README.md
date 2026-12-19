@@ -3,8 +3,10 @@
 [wipEout Rewrite](https://github.com/phoboslab/wipeout-rewrite) by phoboslab,
 on the [Tanmatsu](https://badge.team) badge (ESP32-P4, no GPU).
 
-Status: it builds, and the whole game runs on a PC with the port's renderer.
-It has not run on a badge yet.
+Status: it plays on the badge: menus, intro, races, sound, music, saved games, the
+keyboard and a USB gamepad. The picture is 400x240 at twice the size. A race runs
+at 35 fps on average, 23 in the busiest scenes and 46 at best. Menus run at 60.
+A championship played to the end is not tested.
 
 ## Game data
 
@@ -61,5 +63,16 @@ window (`tools/host/game_main.c`).
 
 ## Licence
 
-The port is MIT, with a few files under BSD-2-Clause and CC0-1.0. wipEout
-Rewrite itself has no licence: see `LICENSE`.
+| Part | Licence |
+|---|---|
+| The port: everything outside the submodules | MIT, a few files BSD-2-Clause and CC0-1.0 |
+| `components/wipeout/wipeout-rewrite` by phoboslab | **none**; its README forbids use in a commercial release |
+| `port-kit`, the parts used here | MIT, BSD-2-Clause, Unlicense OR CC0-1.0 |
+| ESP-IDF and the badge's drivers, in the app | Apache-2.0, MIT, BSD-3-Clause |
+
+wipEout Rewrite's README also says that its code may or may not be based on the PC
+source code that leaked in 2022. Do not sell the app or put it behind advertising.
+If you hold rights to any of this and want it gone, open an issue.
+
+wipEout is a trademark of its owner. This project has no connection with Sony
+Interactive Entertainment or Psygnosis.

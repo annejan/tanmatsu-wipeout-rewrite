@@ -4,39 +4,64 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # By hand, with a tag: build that tag and make its release, for a tag whose
+  # own run failed on something outside the repository.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, like v0.1.0 (empty: only build)"
+        default: ""
 
 jobs:
   reuse:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The repository's own files. The submodules (the engine
-      # and port-kit) are not checked.
-      - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
-      - run: pip install reuse
-      - run: reuse lint
+          ref: ${{ inputs.tag }}
+      # The repository's own files: the submodules are not checked.
+      # From PyPI, not fsfe/reuse-action: that one pulls from Docker Hub,
+      # which refused GitHub's runners on 2026-12-16 (429).
+      - run: pipx run reuse==6.3.0 lint
 
   build:
     runs-on: ubuntu-latest
-    container: espressif/idf:v6.0.2
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [tanmatsu]
+    # Google's mirror of Docker Hub, the same image: Docker Hub refused
+    # GitHub's runners on 2026-12-16 (429 Too Many Requests).
+    container: mirror.gcr.io/espressif/idf:v6.0.2
     steps:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
+          ref: ${{ inputs.tag }}
       - name: Build
         shell: bash
         run: |
           git config --global --add safe.directory '*'
-          # The release build: no log, crash report or other debugging aids.
-          make build DEVICE=${{ matrix.device }} RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
-          cp build/${{ matrix.device }}-release/application.bin wipeout-${{ matrix.device }}.bin
+          # The release build: no log or debugging aids, the crash record stays.
+          make build RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
+          cp build/tanmatsu-release/application.bin wipeout-tanmatsu.bin
       - uses: actions/upload-artifact@v7
         with:
-          name: wipeout-${{ matrix.device }}
-          path: wipeout-${{ matrix.device }}.bin
+          name: wipeout-tanmatsu
+          path: wipeout-tanmatsu.bin
+
+  # A tag like v0.1.0 makes a GitHub release with the binaries attached.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+    needs: [reuse, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Attach binaries to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber wipeout-tanmatsu.bin

@@ -5,10 +5,14 @@ files. The texts are in LICENSES/.
 
 The submodule components/wipeout/wipeout-rewrite (phoboslab's wipEout Rewrite)
 has NO licence. Its README says so, and forbids use in a commercial release.
+The metadata calls this LicenseRef-wipeout-rewrite-no-licence.
 The MIT licence of the port does not cover it, or an app binary that is built
 from it.
 
 The submodule port-kit (tanmatsu-port-kit) names a licence in each file. This
 app uses only its MIT, BSD-2-Clause and Unlicense OR CC0-1.0 components.
+
+The app also contains ESP-IDF (Apache-2.0) and the badge's drivers (MIT,
+Apache-2.0 and BSD-3-Clause), pl_mpeg by Dominic Szablewski and qoa (MIT).
 
 The game's data belongs to its owners and is not in this repository.
