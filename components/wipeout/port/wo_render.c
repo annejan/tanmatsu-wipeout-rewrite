@@ -105,7 +105,10 @@ static mat4_t  view_mat, sprite_mat, projection_mat, mvp_mat;
 static float   half_w, half_h, inv_fx, inv_fy;
 static vec2_t  screen_offset;
 static bool    is_2d;
-static bool    depth_write, depth_test, cull_backface;
+static bool    depth_write, depth_test;
+// On from the start, as in the GL renderer: the fins of the ships have two faces
+// in one plane.
+static bool    cull_backface = true;
 static float   depth_scale = 1.0f;
 static int     blend_mode;
 

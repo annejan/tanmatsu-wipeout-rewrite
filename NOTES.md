@@ -57,7 +57,11 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   second with the sound 0.3 s ahead, controls screen at the start, autorun.txt.
   Unattended: races 21 to 34 fps; a frame is game 10 to 29 ms, raster 44 to 64 ms
   on two cores. The pictures from the badge are the PC's (menus and race), so
-  the artifacts are not a renderer fault on the P4. Human: "looks quite fast".
+  the artifacts are not a fault of the P4. Human: "looks quite fast"; the tails
+  of the ships are glitchy.
+- Build 3: the tails. A fin has two faces in one plane and they fought for each
+  pixel: back faces were only dropped after the first race had asked for it. The
+  GL renderer drops them from the start.
 
 ## Lessons for the skill
 
@@ -71,3 +75,7 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
 - ffmpeg reads a PlayStation intro (-f psxstr) from raw 2352-byte sectors.
   MPEG-1 at 15 fps needs -strict unofficial and a decoder that knows rate code 9.
   Source: tools/data/prepare_data.py. Badge: not yet. Belongs: audio.md.
+- Take a renderer's start state from the reference renderer's init function, not
+  from a second one: upstream's software renderer starts with culling off, its GL
+  one with culling on. Source: wo_render.c, cull_backface. Badge: yes. Belongs:
+  symptoms/5-picture.md.
