@@ -82,6 +82,8 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
     only about 5% (wo_render_bench(), in the log of an autorun with pictures).
   Pictures differ from build 3 in 0.1% of the pixels, but for the smaller
   textures far away.
+  Log of that race, 4 s averages: 35 fps on average, 23 to 46 (build 3: 27, 19 to
+  34); 16 of 95 averages are under 30, with raster 48 to 68 ms.
   Human, with a USB gamepad: "everything looked great"; only the d-pad works, not
   the analog inputs.
 - Build 5: the left stick steers and pitches and L2 and R2 are the air brakes,
