@@ -65,6 +65,23 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   Human: "this plays well". Log, 4 s averages: intro 43 to 59 fps, menus 60,
   race 27 on average, 19 to 34. Raster is the limit: 46 to 84 ms a frame on two
   cores, game 11 to 23 ms.
+- Build 4: faster drawing. The same key script on the badge, 4 s averages in the
+  race: 30 to 42 fps (build 3's renderer with only the cheaper pixel loops and
+  the sky last: 25 to 37); raster 36 to 46 ms, game 9 to 17 ms. What it took:
+  - Objects and track pieces outside the view or past the fade distance are
+    skipped whole (wo_cull.c). The engine's own far limit for the track compares
+    a distance with a squared distance and never holds: the whole circuit was
+    pushed every frame. Triangles offered: 2200 to 2600 a frame, was 4000 to 5800;
+    the same ones are drawn.
+  - The sky covers nearly the whole screen and is drawn first: now after the
+    solid triangles, only where there is no depth yet.
+  - Small triangles are linear on the screen, with no division for each line.
+    Perspective pieces are as long as half a texel of error allows.
+  - Textures have copies of half, a quarter and an eighth of the size.
+  - Set-up is still about half of the raster time; texture reads from PSRAM cost
+    only about 5% (wo_render_bench(), in the log of an autorun with pictures).
+  Pictures differ from build 3 in 0.1% of the pixels, but for the smaller
+  textures far away. Not played by the human yet.
 
 ## Lessons for the skill
 
@@ -82,3 +99,11 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   from a second one: upstream's software renderer starts with culling off, its GL
   one with culling on. Source: wo_render.c, cull_backface. Badge: yes. Belongs:
   symptoms/5-picture.md.
+- Count what the engine offers against what is drawn before you tune the pixel
+  loop: an engine written for a GPU pushes whole levels. Skipping by bounding
+  sphere with the linker's --wrap took 4 to 5 ms from a 20 ms game frame.
+  Source: wo_cull.c. Badge: yes. Belongs: symptoms/6-slow.md.
+- Draw the last frame again on one core with parts left out (no pixels, texels
+  from internal RAM) and read mcycle and minstret: it says in one run whether
+  set-up, instructions or PSRAM is the limit. Source: wo_render_bench(). Badge:
+  yes. Belongs: diagnostics.md.

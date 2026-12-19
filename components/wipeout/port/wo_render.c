@@ -390,38 +390,63 @@ static inline bool line_of(const tri_t* t, int y, int width, int32_t* x, int32_t
     return *x < *end;
 }
 
-// The start of n values that all have to be in 0 to limit. Rounding can put the
-// first or the last one just outside.
-static inline int32_t line_start(float value, int32_t* step, int n, int32_t limit) {
-    int32_t from = (int32_t)clampf(value, 0.0f, (float)limit);
-    from         = from > limit ? limit : from;
-    const int64_t to = from + (int64_t)*step * (n - 1);
-    if (to < 0 || to > limit) {
-        *step = n > 1 ? ((to < 0 ? 0 : limit) - from) / (n - 1) : 0;
-    }
-    return from;
-}
+// A value that is linear on the screen, 16.16.
+typedef struct {
+    int32_t at;      // the middle of pixel 0, 0: may be far outside the range, and wrap
+    int32_t dx, dy;  // for a pixel
+    int32_t limit;   // all pixels have to be in 0 to this
+} linear_t;
 
 // A sliver can have any slope: keep the integer in range.
 static inline int32_t step_from(float v) {
     return (int32_t)clampf(v * 65536.0f, -1e9f, 1e9f);
 }
 
+// Wraps on purpose: only the values inside the triangle count.
+static inline int32_t linear_at(const linear_t* l, int32_t x, int32_t y) {
+    return (int32_t)((uint32_t)l->at + (uint32_t)l->dx * (uint32_t)x + (uint32_t)l->dy * (uint32_t)y);
+}
+
+static inline linear_t linear_from(const tri_t* t, float v, float vx, float vy, int32_t limit) {
+    linear_t l = {0, step_from(vx), step_from(vy), limit};
+    // Exact at the pixel nearest to the corner that the plane starts from.
+    const int32_t x = (int32_t)t->ax, y = (int32_t)t->ay;
+    const float   near = v + vx * ((float)x + 0.5f - t->ax) + vy * ((float)y + 0.5f - t->ay);
+    l.at = (int32_t)((uint32_t)step_from(near) - (uint32_t)l.dx * (uint32_t)x - (uint32_t)l.dy * (uint32_t)y);
+    return l;
+}
+
+// The first of the n values of a line, and the step. Rounding can put the first
+// or the last one just outside the range.
+static inline int32_t line_start(const linear_t* l, int32_t x, int32_t y, int n, int32_t* step) {
+    int32_t       from = linear_at(l, x, y);
+    const int64_t to   = from + (int64_t)l->dx * (n - 1);
+    *step              = l->dx;
+    if (__builtin_expect((uint32_t)from > (uint32_t)l->limit || to < 0 || to > l->limit, 0)) {
+        const int32_t last = to < 0 ? 0 : (to > l->limit ? l->limit : (int32_t)to);
+        from               = from < 0 ? 0 : (from > l->limit ? l->limit : from);
+        *step              = n > 1 ? (last - from) / (n - 1) : 0;
+    }
+    return from;
+}
+
 static void draw_affine(const tri_t* t, span_fn draw, int y_from, int y_to, int band_y0, int width,
                         const band_memory_t* mem) {
     const bool    gouraud = t->shade >= SHADE_SOFT_LOW;
-    const int32_t u_max = t->tw * 65536 - 1, v_max = t->th * 65536 - 1;
-    const int32_t du = step_from(t->ux), dv = step_from(t->vx);
-    const int     level = level_for(t, du, dv);
-    const int     channels = t->mix == MIX_SOLID ? 3 : 4;
-    int32_t       dc[4];
-    span_t        s;
+    const linear_t u = linear_from(t, t->u, t->ux, t->uy, t->tw * 65536 - 1);
+    const linear_t v = linear_from(t, t->v, t->vx, t->vy, t->th * 65536 - 1);
+    const int      level    = level_for(t, u.dx, v.dx);
+    const int      channels = !gouraud ? 0 : (t->mix == MIX_SOLID ? 3 : 4);
+    linear_t       c[4];
+    span_t         s;
     use_level(&s, t, level);
     s.dz = (int32_t)clampf(t->qx * t->depth_scale, -2e9f, 2e9f);
     for (int i = 0; i < 4; i++) {
         s.c[i]  = (int32_t)(t->c[i] * 65536.0f);
         s.dc[i] = 0;
-        dc[i]   = gouraud ? step_from(t->cx[i]) : 0;
+    }
+    for (int i = 0; i < channels; i++) {
+        c[i] = linear_from(t, t->c[i], t->cx[i], t->cy[i], 255 * 65536);
     }
     for (int y = y_from; y < y_to; y++) {
         int32_t x, end;
@@ -430,18 +455,13 @@ static void draw_affine(const tri_t* t, span_fn draw, int y_from, int y_to, int 
         }
         const int   n  = end - x;
         const float dy = (float)y + 0.5f - t->ay, dx = (float)x + 0.5f - t->ax;
-        s.z  = (int32_t)clampf((t->q + t->qy * dy + t->qx * dx) * t->depth_scale, 0.0f, 2147483000.0f);
-        s.du = du;
-        s.dv = dv;
-        s.u  = line_start((t->u + t->uy * dy + t->ux * dx) * 65536.0f, &s.du, n, u_max) >> level;
-        s.v  = line_start((t->v + t->vy * dy + t->vx * dx) * 65536.0f, &s.dv, n, v_max) >> level;
+        s.z = (int32_t)clampf((t->q + t->qy * dy + t->qx * dx) * t->depth_scale, 0.0f, 2147483000.0f);
+        s.u = line_start(&u, x, y, n, &s.du) >> level;
+        s.v = line_start(&v, x, y, n, &s.dv) >> level;
         s.du >>= level;
         s.dv >>= level;
-        if (gouraud) {
-            for (int i = 0; i < channels; i++) {
-                s.dc[i] = dc[i];
-                s.c[i]  = line_start((t->c[i] + t->cy[i] * dy + t->cx[i] * dx) * 65536.0f, &s.dc[i], n, 255 * 65536);
-            }
+        for (int i = 0; i < channels; i++) {
+            s.c[i] = line_start(&c[i], x, y, n, &s.dc[i]);
         }
         const size_t at = (size_t)(y - band_y0) * width + x;
         draw(mem->color + at, mem->depth + at, &s, n);
@@ -461,7 +481,8 @@ static void draw_tri(const tri_t* t, int zmode, int band_y0, int band_y1, int wi
     const float   u_max   = (float)t->tw * 65536.0f - 1.0f;
     const float   v_max   = (float)t->th * 65536.0f - 1.0f;
 
-    int    used_level = -1;
+    const int channels   = t->mix == MIX_SOLID ? 3 : 4;
+    int       used_level = -1;
     span_t s;
     for (int i = 0; i < 4; i++) {
         s.c[i]  = (int32_t)(t->c[i] * 65536.0f);
@@ -501,7 +522,7 @@ static void draw_tri(const tri_t* t, int zmode, int band_y0, int band_y1, int wi
         int32_t v0     = (int32_t)clampf((vl + t->vx * dx) * w, 0.0f, v_max);
         int32_t c0[4];
         if (gouraud) {
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < channels; i++) {
                 c0[i] = (int32_t)clampf((t->c[i] + t->cy[i] * dy + t->cx[i] * dx) * w, 0.0f, 255.0f * 65536.0f);
             }
         }
@@ -533,7 +554,7 @@ static void draw_tri(const tri_t* t, int zmode, int band_y0, int band_y1, int wi
             s.du >>= level;
             s.dv >>= level;
             if (gouraud) {
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < channels; i++) {
                     const int32_t c1 =
                         (int32_t)clampf((t->c[i] + t->cy[i] * dy + t->cx[i] * dx) * w, 0.0f, 255.0f * 65536.0f);
                     s.c[i]  = c0[i];
