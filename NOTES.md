@@ -2,7 +2,8 @@
 
 ## The human's answers
 
-- 2026-12-19: "wipEout Rewrite sounds like a fun game to port". - 2026-12-19: game data: ~/Downloads/WipEout.7z, a disc image of SCUS-94301
+- 2026-12-19: "wipEout Rewrite sounds like a fun game to port".
+- 2026-12-19: game data: ~/Downloads/WipEout.7z, a disc image of SCUS-94301
   (NTSC-U, 1 data and 8 audio tracks).
 - Asked, no answer yet: whether to publish, as upstream has no licence.
 
@@ -36,9 +37,13 @@
 - MCP server: badge_claim (sd_folders: /sd/wipeout), appfs_install, app_start,
   badge_release. Slug com.annejan.wipeout.
 
+- AppFS is full (128 KB free): the app is on the card, in
+  /sd/apps/com.annejan.wipeout. After a new binary there, the old copy in AppFS
+  must go (port-game skill, release.md).
+
 ## Builds
 
-None on the badge yet. 2026-12-19: debug 799 KB, release 634 KB. PC: 400
+Build 1 (debug, 7f21362) is on the card, not started yet. 2026-12-19: debug 799 KB, release 634 KB. PC: 400
 random scenes against render_software.c, 0.5% of the pixels differ on average
 (rounding in blends); ThreadSanitizer reports nothing. The whole game with the
 disc's data: intro, menus and a race on each of the 7 circuits in both classes
