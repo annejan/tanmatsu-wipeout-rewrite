@@ -96,6 +96,13 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   GitHub Actions on the badge, human: "it played perfectly". App repository:
   https://github.com/Nicolai-Electronics/app-repository/pull/332, merged after the
   human talked the licence risk over with Renze. No answer from phoboslab yet.
+- 0.1.1 (26 December 2026, not on the badge yet): the pad check asked for the
+  kit's device_connected, which any unplugged USB device clears, so a pad died
+  when the mouse beside it was unplugged (found in Tyrian, tanmatsu-tyrian
+  2220cfb). Only gamepad_seen counts now. Run on a PC: raw reports of a Stadia
+  pad, a mouse and media keys through the kit's badge_hid and port/wo_input.c;
+  before the change the pad was dead after each unplugging, now it lives.
+  `make -C tools/host pad` keeps the check.
 
 ## Lessons for the skill
 

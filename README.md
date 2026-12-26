@@ -44,7 +44,8 @@ Saved games (`save.dat`) go in the same folder.
 
 A USB gamepad works too: the d-pad or the left stick steers, A is thrust, X
 fires, Y changes the view, and the shoulder buttons or the triggers are the air
-brakes. Options, Controls changes them.
+brakes. Options, Controls changes them. With a hub, a mouse or a keyboard can be
+plugged in and out beside it.
 
 Options, Video: resolution NATIVE is 400x240 over the whole panel, 240P is
 320x240 in the shape of a television, 480P is the panel's own 800x480 (slow).
@@ -62,7 +63,7 @@ make badgelink install run
 
 `make -C tools/host test` compares the port's renderer with upstream's software
 renderer on a PC. `make -C tools/host game` builds the whole game without a
-window (`tools/host/game_main.c`).
+window (`tools/host/game_main.c`). `make -C tools/host pad` tests the gamepad code.
 
 ## Licence
 
