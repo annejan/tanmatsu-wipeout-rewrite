@@ -182,7 +182,9 @@ static void log_axes(const gamepad_report_t* g, bool present) {
 static void pump_gamepad(void) {
     badge_hid_state_t st;
     badge_hid_get_state(&st);
-    const bool present = st.device_connected && st.gamepad_seen;
+    // Not st.device_connected: that goes when any USB device goes, also the
+    // mouse next to a pad that stays. gamepad_seen is the pad's own.
+    const bool present = st.gamepad_seen;
     if (present && !st.gamepad.valid) {
         return;
     }

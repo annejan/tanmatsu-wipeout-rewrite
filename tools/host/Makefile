@@ -31,7 +31,9 @@ GAME_SRC := $(filter-out $(UP)/wipeout/sfx.c $(UP)/wipeout/intro.c,$(wildcard $(
 $(OUT)/game: game_main.c host_os.c $(PORT)/wo_render.c $(PORT)/wo_cull.c $(GAME_SRC) | $(PORT)/wo_mix.inc
 	$(CC) $(CFLAGS) -I$(UP)/wipeout -w $^ -o $@ $(LDLIBS) -Wl,--wrap=object_draw,--wrap=track_draw
 
-.PHONY: test tsan game
+.PHONY: test tsan game pad
+pad:
+	./pad_test.sh
 game: $(OUT)/game
 test: $(OUT)/render_test
 	$(OUT)/render_test 400 $(OUT)
