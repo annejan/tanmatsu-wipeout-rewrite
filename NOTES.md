@@ -96,7 +96,8 @@ errors. 3700 to 5800 triangles a frame offered, 800 to 1300 drawn, 2469 at most
   GitHub Actions on the badge, human: "it played perfectly". App repository:
   https://github.com/Nicolai-Electronics/app-repository/pull/332, merged after the
   human talked the licence risk over with Renze. No answer from phoboslab yet.
-- 0.1.1 (26 December 2026, not on the badge yet): the pad check asked for the
+- 0.1.1 (26 December 2026; on the badge only a start check, to the title screen,
+  50 s without a restart; the controller not tried by hand): the pad check asked for the
   kit's device_connected, which any unplugged USB device clears, so a pad died
   when the mouse beside it was unplugged (found in Tyrian, tanmatsu-tyrian
   2220cfb). Only gamepad_seen counts now. Run on a PC: raw reports of a Stadia
