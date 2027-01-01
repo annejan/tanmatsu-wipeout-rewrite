@@ -21,6 +21,7 @@
 #include "pax_fonts.h"
 #include "pax_gfx.h"
 #include "pax_text.h"
+#include "tpk_audio.h"
 #include "tpk_sdlog.h"
 #include "wo_crash.h"
 #include "wo_tanmatsu.h"
@@ -204,5 +205,9 @@ void app_main(void) {
 
     show_controls();
     tpk_sdlog_flush();
+    // The volume that the player set in the launcher: the game saves none of
+    // its own. Here and not in the game's task, because it reads the flash
+    // chip, which a task with its stack in PSRAM must not do.
+    tpk_audio_set_volume(tpk_audio_launcher_volume());
     wo_tanmatsu_start(fatal_message);
 }

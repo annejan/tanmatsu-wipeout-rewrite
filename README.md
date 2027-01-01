@@ -39,7 +39,7 @@ Saved games (`save.dat`) go in the same folder.
 | A | change the view |
 | Enter | start; pause |
 | Esc | pause; quit |
-| Volume keys | volume |
+| Volume keys | volume; the game starts at the launcher's |
 | Power button | back to the launcher |
 
 A USB gamepad works too: the d-pad or the left stick steers, A is thrust, X
